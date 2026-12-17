@@ -1,8 +1,8 @@
 import { HEROES,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js';
                                                         
                                                                                                                                                                                                   
-                                                                                                                                                             
-                                                                                                       
+                                                                                                                                                                                                       
+                                                                                                                                        
                                                                      
 const dot=(a    ,b    )=>a.x*b.x+a.y*b.y;
 const segmentDistance=(p    ,a    ,b    )=>{const v=delta(a,b),d=dot(v,v);const t=d?clamp(dot(delta(a,p),v)/d,0,1):0;return dist(p,{x:a.x+v.x*t,y:a.y+v.y*t})};
@@ -22,7 +22,7 @@ export class Battle {
  sound                    ;
  constructor(heroId       ,mode     ,sound=(kind       )=>{}){
   this.mode=mode;this.sound=sound;const h=HEROES.find(h=>h.id===heroId)||HEROES[0];
-  this.fighters=[newFighter(0,h,800,1010,mode==='easy'),newFighter(1,HEROES[0],190,190),newFighter(2,HEROES[1],1390,190),newFighter(3,HEROES[2],800,185)];
+  this.fighters=[newFighter(0,h,800,1010,mode==='easy'),newFighter(1,HEROES[0],410,1040),newFighter(2,HEROES[1],1190,995),newFighter(3,HEROES[2],800,350)];
  }
  get player(){return this.fighters[0]}
  effect(kind           ,p    ,radius       ,color       ,life=.35){this.fx.push({kind,x:p.x,y:p.y,radius,color,age:0,life})}
@@ -33,19 +33,19 @@ export class Battle {
   if(!blocked(f.x,ny,WORLD.r)&&!this.fighters.some(e=>e!==f&&e.alive&&dist(e,{x:f.x,y:ny})<WORLD.r*1.65&&dist(e,{x:f.x,y:ny})<dist(e,f)))f.y=ny;
   if(length(v)>.05)f.facing=unit(v);
  }
- hit(owner        ,target        ,damage       ,isSuper        ){
+ hit(owner        ,target        ,damage       ,isSuper        ,charge=true){
   if(!target.alive||owner===target)return false;
   target.hp=Math.max(0,target.hp-damage);target.lastHit=this.elapsed;target.flash=.12;
-  if(!isSuper&&owner.alive)owner.charge=Math.min(100,owner.charge+owner.hero.charge);
-  this.effect('hit',target,45,0xfff2b3,.28);if(owner===this.player)this.sound('hit');
+  if(!isSuper&&owner.alive&&charge)owner.charge=Math.min(100,owner.charge+owner.hero.charge);
+  this.fx.push({kind:'hit',x:target.x,y:target.y,radius:45,color:owner.hero.light,age:0,life:.5,damage});if(owner===this.player)this.sound('hit');
   if(target.hp===0){target.outRank=this.fighters.filter(f=>f.alive).length;target.alive=false;this.effect('pop',target,80,target.hero.light,.55)}
   return true;
  }
  chooseAim(f        ,manual    ,superAttack=false){
-  const range=superAttack?(f.hero.id==='bear'?275:f.hero.id==='cat'?340:760):f.hero.range;
+  const range=superAttack?(f.hero.id==='bear'?530:f.hero.id==='cat'?600:820):f.hero.range;
   if(f===this.player&&this.mode==='easy'){
-   // 쉬움: 사거리 안에서 가장 가까운 적. 벽이 막으면 공격은 벽에서 소멸.
-   const enemy=nearestEnemy(f,this.fighters,range,false);return enemy?unit(delta(f,enemy)):null;
+   // 쉬움: 시야가 열린 가장 가까운 적. 적이 없더라도 바라보는 방향으로 발사.
+   const enemy=nearestEnemy(f,this.fighters,range,true);return enemy?unit(delta(f,enemy)):f.facing;
   }
   return length(manual)>.12?unit(manual):f.facing;
  }
@@ -56,32 +56,34 @@ export class Battle {
   else{f.cooldown=f.hero.cooldown;this.sound(f===this.player?'shoot':'bot')}
   const dmg=isSuper?f.hero.superDamage:f.hero.damage;
   const scale=f!==this.player&&this.mode==='easy'?.55:1;
-  if(f.hero.id==='bear'||(isSuper&&f.hero.id==='cat')){
-   const r=isSuper?(f.hero.id==='cat'?340:275):f.hero.range;
-   this.effect('wave',f,r,f.hero.light,isSuper?.65:.3);
-   for(const e of this.fighters){
-    if(e===f||!e.alive||dist(f,e)>r||!clearLine(f,e))continue;
-    if(isSuper||dot(unit(delta(f,e)),f.facing)>.25)this.hit(f,e,Math.round(dmg*scale),isSuper);
-   }
-   return true;
+  const angle=Math.atan2(f.facing.y,f.facing.x);
+  const scatter=f.hero.id==='bear'&&!isSuper?[-.12,0,.12]:[0];
+  const shared=new Set        ();
+  for(const off of scatter){
+   const v={x:Math.cos(angle+off),y:Math.sin(angle+off)};
+   const start={x:f.x+v.x*30,y:f.y+v.y*30};
+   const kind=f.hero.id==='cat'?'star':isSuper?'pierce':'bolt';
+   const range=isSuper?(f.hero.id==='bear'?530:f.hero.id==='cat'?600:820):f.hero.range;
+   this.shots.push({owner:f,...start,dir:v,left:range-30,damage:Math.round(dmg*scale/scatter.length),speed:f.hero.id==='cat'?680:1450,radius:kind==='star'?(isSuper?24:15):isSuper?18:7,kind,super:isSuper,seen:new Set(),chargeSeen:shared,blastRadius:isSuper?160:96});
   }
-  this.shots.push({owner:f,x:f.x,y:f.y,dir:f.facing,left:isSuper?760:f.hero.range,damage:Math.round(dmg*scale),speed:isSuper?850:740,radius:isSuper?22:12,kind:isSuper?'pierce':f.hero.id==='cat'?'star':'bolt',super:isSuper,seen:new Set()});
+  this.fx.push({kind:'muzzle',x:f.x+f.facing.x*36,y:f.y+f.facing.y*36,radius:isSuper?40:27,color:f.hero.light,dir:f.facing,age:0,life:.15});
+  if(isSuper)this.effect('wave',f,100,f.hero.light,.35);
   return true;
  }
- splash(s     ,p    ){this.effect('wave',p,105,s.owner.hero.light,.4);for(const e of this.fighters)if(e!==s.owner&&e.alive&&dist(e,p)<=105&&clearLine(p,e))this.hit(s.owner,e,s.damage,s.super)}
+ splash(s     ,p    ){this.effect('wave',p,s.blastRadius,s.owner.hero.light,.45);for(const e of this.fighters)if(e!==s.owner&&e.alive&&dist(e,p)<=s.blastRadius&&clearLine(p,e)){this.hit(s.owner,e,s.damage,s.super,!s.chargeSeen.has(e.id));s.chargeSeen.add(e.id)}}
  advanceShots(dt       ){
   this.shots=this.shots.filter(s=>{
    const move=Math.min(s.left,s.speed*dt);const n=Math.max(1,Math.ceil(move/8));
    for(let i=0;i<n;i++){
     const from={x:s.x,y:s.y},next={x:s.x+s.dir.x*move/n,y:s.y+s.dir.y*move/n};
     if(next.x<0||next.x>WORLD.w||next.y<0||next.y>WORLD.h||blocked(next.x,next.y,s.radius)){
-     if(s.kind==='star')this.splash(s,from);return false;
+     if(s.kind==='star')this.splash(s,from);else this.effect('trail',from,22,s.owner.hero.light,.2);return false;
     }
     s.x=next.x;s.y=next.y;s.left-=move/n;
     for(const e of this.fighters){
      if(e===s.owner||!e.alive||s.seen.has(e.id)||segmentDistance(e,from,next)>WORLD.r+s.radius)continue;
      s.seen.add(e.id);if(s.kind==='star'){this.splash(s,next);return false}
-     this.hit(s.owner,e,s.damage,s.super);if(s.kind!=='pierce')return false;
+     this.hit(s.owner,e,s.damage,s.super,!s.chargeSeen.has(e.id));s.chargeSeen.add(e.id);if(s.kind!=='pierce')return false;
     }
    }
    if(s.left<=.01){if(s.kind==='star')this.splash(s,s);return false}return true;
@@ -93,7 +95,7 @@ export class Battle {
   const d=dist(f,target),dir=unit(delta(f,target));
   if(f.botThink<=0){
    f.botThink=easy?.42:.17;
-   const ideal=f.hero.id==='bear'?85:f.hero.range*.76;
+   const ideal=f.hero.id==='bear'?210:f.hero.range*.76;
    const forward=d>ideal?dir:d<ideal*.65?{x:-dir.x,y:-dir.y}:{x:-dir.y,y:dir.x};
    const opts=[forward,{x:-forward.y,y:forward.x},{x:forward.y,y:-forward.x},dir,{x:-dir.x,y:-dir.y}];
    f.botDir=opts.find(v=>!blocked(f.x+v.x*65,f.y+v.y*65,WORLD.r))||{x:0,y:0};
@@ -101,7 +103,7 @@ export class Battle {
     const err=(Math.random()-.5)*(easy?.7:.14),a=Math.atan2(dir.y,dir.x)+err;
     if(this.attack(f,{x:Math.cos(a),y:Math.sin(a)}))f.cooldown*=easy?2.2:1.1;
    }
-   if(f.charge>=100&&d<=Math.max(f.hero.range,300)&&Math.random()>(easy?.85:.4))this.attack(f,dir,true);
+   if(f.charge>=100&&d<=Math.max(f.hero.range,460)&&Math.random()>(easy?.85:.4))this.attack(f,dir,true);
   }
   this.move(f,f.botDir,dt,easy?.62:.88);
  }

@@ -3,9 +3,9 @@ export type HeroId='bear'|'rabbit'|'cat';
 export type Mode='normal'|'easy';
 export type Hero={id:HeroId;name:string;role:string;hp:number;damage:number;range:number;speed:number;cooldown:number;charge:number;superDamage:number;cost:number;color:number;light:number;desc:string};
 export const HEROES:Hero[]=[
- {id:'bear',name:'몽글곰',role:'근접 탱커',hp:6000,damage:900,range:150,speed:220,cooldown:.65,charge:20,superDamage:2200,cost:0,color:0xd89553,light:0xffdba7,desc:'솜방망이 · 쿵! 충격파'},
- {id:'rabbit',name:'번개토끼',role:'원거리 저격',hp:3200,damage:1100,range:520,speed:260,cooldown:.9,charge:25,superDamage:2800,cost:30,color:0x8db6fe,light:0xe0ecff,desc:'당근볼 · 관통 번개'},
- {id:'cat',name:'마법고양이',role:'범위 공격',hp:4200,damage:700,range:340,speed:235,cooldown:.8,charge:20,superDamage:1800,cost:60,color:0xcd9af5,light:0xf4dcff,desc:'마법 별 · 별빛 폭풍'}
+ {id:'bear',name:'브릭',role:'중장갑 산탄총',hp:6000,damage:900,range:365,speed:240,cooldown:.58,charge:20,superDamage:2200,cost:0,color:0xff831e,light:0xffca68,desc:'3연발 산탄 · 과충전 샷'},
+ {id:'rabbit',name:'볼트',role:'정밀 에너지 저격',hp:3200,damage:1100,range:610,speed:280,cooldown:.7,charge:25,superDamage:2800,cost:30,color:0x2ec7ff,light:0xb8f9ff,desc:'고속 라이플 · 관통 레이저'},
+ {id:'cat',name:'노바',role:'플라즈마 런처',hp:4200,damage:700,range:470,speed:255,cooldown:.72,charge:20,superDamage:1800,cost:60,color:0xef4ebd,light:0xffaff3,desc:'폭발 탄 · 대형 플라즈마탄'}
 ];
 export const WORLD={w:1600,h:1200,r:30,time:120};
 export const WALLS=[
