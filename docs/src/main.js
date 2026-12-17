@@ -1,11 +1,11 @@
-import {HEROES,WORLD,WALLS,clamp} from './config.js?v=02';
+import {HEROES,WORLD,WALLS,clamp} from './config.js?v=03';
                                                  
-import {Battle} from './combat.js?v=02';
+import {Battle} from './combat.js?v=03';
                                          
-import {InputSystem} from './input.js?v=02';
-import {AudioSystem} from './audio.js?v=02';
-import {SaveSystem} from './save.js?v=02';
-import {assets,drawActor,paintMap,paintShot,paintFX} from './visual.js?v=02';
+import {InputSystem} from './input.js?v=03';
+import {AudioSystem} from './audio.js?v=03';
+import {SaveSystem} from './save.js?v=03';
+import {assets,drawActor,paintMap,paintShot,paintFX} from './visual.js?v=03';
                          
 const $=(id       )=>document.getElementById(id) ;
 const save=new SaveSystem(),audio=new AudioSystem();

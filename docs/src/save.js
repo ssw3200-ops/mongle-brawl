@@ -1,4 +1,4 @@
-import {HEROES} from './config.js?v=02';
+import {HEROES} from './config.js?v=03';
                                         
 const KEY='mongle-brawl-save-v1';
                                                               

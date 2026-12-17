@@ -1,4 +1,4 @@
-import { HEROES,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js';
+import { HEROES,DIFFICULTY,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js';
 import type { Hero,HeroId,Mode,Vec } from './config.js';
 export type Fighter=Vec&{id:number;hero:Hero;hp:number;maxHp:number;charge:number;cooldown:number;lastHit:number;facing:Vec;alive:boolean;flash:number;botThink:number;botDir:Vec;outRank:number};
 export type Shot=Vec&{owner:Fighter;dir:Vec;left:number;damage:number;speed:number;radius:number;kind:'bolt'|'star'|'pierce';super:boolean;seen:Set<number>;chargeSeen:Set<number>;blastRadius:number};
@@ -23,6 +23,8 @@ export class Battle {
  constructor(heroId:HeroId,mode:Mode,sound=(kind:string)=>{}){
   this.mode=mode;this.sound=sound;const h=HEROES.find(h=>h.id===heroId)||HEROES[0];
   this.fighters=[newFighter(0,h,800,1010,mode==='easy'),newFighter(1,HEROES[0],410,1040),newFighter(2,HEROES[1],1190,995),newFighter(3,HEROES[2],800,350)];
+  const rules=DIFFICULTY[mode];
+  for(const bot of this.fighters.slice(1)){bot.hp=bot.maxHp=Math.round(bot.hero.hp*rules.botHp);bot.cooldown=mode==='easy'?3:1.8;}
  }
  get player(){return this.fighters[0]}
  effect(kind:FX['kind'],p:Vec,radius:number,color:number,life=.35){this.fx.push({kind,x:p.x,y:p.y,radius,color,age:0,life})}
@@ -43,8 +45,8 @@ export class Battle {
  }
  chooseAim(f:Fighter,manual:Vec,superAttack=false){
   const range=superAttack?(f.hero.id==='bear'?530:f.hero.id==='cat'?600:820):f.hero.range;
-  if(f===this.player&&this.mode==='easy'){
-   // 쉬움: 시야가 열린 가장 가까운 적. 적이 없더라도 바라보는 방향으로 발사.
+  if(f===this.player&&(this.mode==='easy'||length(manual)<=.12)){
+   // 일반: 짧은 탭은 자동 조준, 드래그는 직접 조준. 쉬움: 항상 자동 조준.
    const enemy=nearestEnemy(f,this.fighters,range,true);return enemy?unit(delta(f,enemy)):f.facing;
   }
   return length(manual)>.12?unit(manual):f.facing;
@@ -55,7 +57,7 @@ export class Battle {
   if(isSuper){f.charge=0;this.sound(f===this.player?'super':'bot')}
   else{f.cooldown=f.hero.cooldown;this.sound(f===this.player?'shoot':'bot')}
   const dmg=isSuper?f.hero.superDamage:f.hero.damage;
-  const scale=f!==this.player&&this.mode==='easy'?.55:1;
+  const scale=f!==this.player?DIFFICULTY[this.mode].botDamage:1;
   const angle=Math.atan2(f.facing.y,f.facing.x);
   const scatter=f.hero.id==='bear'&&!isSuper?[-.12,0,.12]:[0];
   const shared=new Set<number>();
@@ -64,7 +66,7 @@ export class Battle {
    const start={x:f.x+v.x*30,y:f.y+v.y*30};
    const kind=f.hero.id==='cat'?'star':isSuper?'pierce':'bolt';
    const range=isSuper?(f.hero.id==='bear'?530:f.hero.id==='cat'?600:820):f.hero.range;
-   this.shots.push({owner:f,...start,dir:v,left:range-30,damage:Math.round(dmg*scale/scatter.length),speed:f.hero.id==='cat'?680:1450,radius:kind==='star'?(isSuper?24:15):isSuper?18:7,kind,super:isSuper,seen:new Set(),chargeSeen:shared,blastRadius:isSuper?160:96});
+   this.shots.push({owner:f,...start,dir:v,left:range-30,damage:Math.round(dmg*scale/scatter.length),speed:(f.hero.id==='cat'?680:1450)*(f!==this.player?DIFFICULTY[this.mode].botShotSpeed:1),radius:kind==='star'?(isSuper?24:15):isSuper?18:7,kind,super:isSuper,seen:new Set(),chargeSeen:shared,blastRadius:isSuper?160:96});
   }
   this.fx.push({kind:'muzzle',x:f.x+f.facing.x*36,y:f.y+f.facing.y*36,radius:isSuper?40:27,color:f.hero.light,dir:f.facing,age:0,life:.15});
   if(isSuper)this.effect('wave',f,100,f.hero.light,.35);
@@ -90,29 +92,33 @@ export class Battle {
   });
  }
  bot(f:Fighter,dt:number){
-  const easy=this.mode==='easy',target=nearestEnemy(f,this.fighters,Infinity,false);if(!target)return;
+  const easy=this.mode==='easy',rules=DIFFICULTY[this.mode],target=nearestEnemy(f,this.fighters,Infinity,false);if(!target)return;
   f.botThink-=dt;
   const d=dist(f,target),dir=unit(delta(f,target));
   if(f.botThink<=0){
-   f.botThink=easy?.42:.17;
-   const ideal=f.hero.id==='bear'?210:f.hero.range*.76;
-   const forward=d>ideal?dir:d<ideal*.65?{x:-dir.x,y:-dir.y}:{x:-dir.y,y:dir.x};
+   f.botThink=rules.botThink;
+   const baseIdeal=f.hero.id==='bear'?210:f.hero.range*.76;
+   const ideal=target===this.player?Math.min(baseIdeal,target.hero.range*(easy?.58:.85)):baseIdeal;
+   // 어린이 모드에서는 적이 사거리 밖에서 도망만 다니지 않도록 접근 후 멈춘다.
+   const forward=d>ideal||!clearLine(f,target)?dir:easy?{x:0,y:0}:d<ideal*.65?{x:-dir.x,y:-dir.y}:{x:-dir.y,y:dir.x};
    const opts=[forward,{x:-forward.y,y:forward.x},{x:forward.y,y:-forward.x},dir,{x:-dir.x,y:-dir.y}];
    f.botDir=opts.find(v=>!blocked(f.x+v.x*65,f.y+v.y*65,WORLD.r))||{x:0,y:0};
    if(d<=f.hero.range&&clearLine(f,target)&&f.cooldown<=0){
-    const err=(Math.random()-.5)*(easy?.7:.14),a=Math.atan2(dir.y,dir.x)+err;
-    if(this.attack(f,{x:Math.cos(a),y:Math.sin(a)}))f.cooldown*=easy?2.2:1.1;
+    const err=(Math.random()-.5)*rules.botSpread,a=Math.atan2(dir.y,dir.x)+err;
+    if(this.attack(f,{x:Math.cos(a),y:Math.sin(a)}))f.cooldown*=rules.botCooldown;
    }
-   if(f.charge>=100&&d<=Math.max(f.hero.range,460)&&Math.random()>(easy?.85:.4))this.attack(f,dir,true);
+   if(rules.botSuper&&f.charge>=100&&d<=Math.max(f.hero.range,460)&&clearLine(f,target)&&Math.random()>.85)this.attack(f,dir,true);
   }
-  this.move(f,f.botDir,dt,easy?.62:.88);
+  this.move(f,f.botDir,dt,rules.botSpeed);
  }
  step(dt:number,input:Controls){
   if(this.finished)return;
   dt=clamp(dt,0,.05);this.elapsed+=dt;
   for(const f of this.fighters){
    if(!f.alive)continue;f.cooldown=Math.max(0,f.cooldown-dt);f.flash=Math.max(0,f.flash-dt);
-   if(this.elapsed-f.lastHit>4)f.hp=Math.min(f.maxHp,f.hp+f.maxHp*.085*dt);
+   const isPlayer=f===this.player,rules=DIFFICULTY[this.mode];
+   const delay=isPlayer?rules.healDelay:5,rate=isPlayer?rules.healRate:.035;
+   if(this.elapsed-f.lastHit>delay)f.hp=Math.min(f.maxHp,f.hp+f.maxHp*rate*dt);
   }
   const p=this.player;
   if(p.alive){

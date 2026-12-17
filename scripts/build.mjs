@@ -6,7 +6,7 @@ cpSync('public','docs',{recursive:true});
 mkdirSync('docs/src',{recursive:true});
 for(const name of readdirSync('src').filter(n=>n.endsWith('.ts'))){
   const source=readFileSync(join('src',name),'utf8');
-  const compiled=stripTypeScriptTypes(source,{mode:'strip'}).replace(/(from\s+['"]\.\/[^'"?]+\.js)(['"])/g,'$1?v=02$2');
+  const compiled=stripTypeScriptTypes(source,{mode:'strip'}).replace(/(from\s+['"]\.\/[^'"?]+\.js)(['"])/g,'$1?v=03$2');
   writeFileSync(join('docs/src',name.replace(/\.ts$/,'.js')),compiled);
 }
 writeFileSync('docs/.nojekyll','');

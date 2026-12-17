@@ -8,9 +8,9 @@ function setup(mode='easy',hero='bear'){
  Object.assign(a,{x:900,y:950});Object.assign(c,{x:800,y:1100});Object.assign(d,{x:1300,y:1100});
  return b;
 }
-test('easy doubles only player HP and targets nearest within range',()=>{
+test('easy doubles player HP, lowers bot HP and targets nearest within range',()=>{
  const b=setup();const [p,a,c,d]=b.fighters;
- assert.equal(p.hp,12000);assert.equal(a.hp,6000);assert.equal(nearestEnemy(p,b.fighters,p.hero.range,false),a);
+ assert.equal(p.hp,12000);assert.equal(a.hp,3300);assert.equal(nearestEnemy(p,b.fighters,p.hero.range,false),a);
  assert.deepEqual(b.chooseAim(p,{x:-1,y:0}),{x:1,y:0});
  for(const e of [a,c,d])e.alive=false;assert.deepEqual(b.chooseAim(p,{x:-1,y:0}),p.facing);
 });
@@ -64,4 +64,25 @@ test('plasma projectile deals splash damage to two nearby opponents',()=>{
  Object.assign(a,{x:950,y:950});Object.assign(c,{x:955,y:1000});
  const ahp=a.hp,chp=c.hp;assert.ok(b.attack(p,{x:1,y:0}));b.advanceShots(.3);
  assert.ok(a.hp<ahp);assert.ok(c.hp<chp);assert.equal(p.charge,40);
+});
+
+test('normal mode taps auto-aim, drag still aims manually',()=>{
+ const b=setup('normal'),p=b.player;
+ assert.deepEqual(b.chooseAim(p,{x:0,y:0}),{x:1,y:0});
+ assert.deepEqual(b.chooseAim(p,{x:-1,y:0}),{x:-1,y:0});
+});
+test('difficulty reduces bot health, damage and projectile speed',()=>{
+ const easy=setup('easy'),normal=setup('normal');
+ assert.ok(easy.fighters[1].hp<normal.fighters[1].hp);
+ for(const b of [easy,normal]){const e=b.fighters[1];e.cooldown=0;b.attack(e,{x:-1,y:0});}
+ assert.ok(easy.shots[0].damage<normal.shots[0].damage);
+ assert.ok(easy.shots[0].speed<normal.shots[0].speed);
+});
+test('easy bots cannot activate super through AI and player recovers sooner',()=>{
+ const b=setup('easy'),p=b.player,a=b.fighters[1];
+ a.charge=100;a.botThink=0;a.cooldown=0;
+ b.bot(a,.05);assert.ok(!b.shots.some(s=>s.super));
+ b.shots=[];for(const e of b.fighters.slice(1))e.cooldown=10;
+ p.hp-=1000;b.elapsed=2;p.lastHit=0;b.step(.05,idle);
+ assert.ok(p.hp>p.maxHp-1000);
 });
