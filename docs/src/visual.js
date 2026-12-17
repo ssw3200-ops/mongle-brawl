@@ -1,4 +1,4 @@
-import {WORLD,WALLS,clamp} from './config.js';
+import {WORLD,WALLS,clamp} from './config.js?v=02';
                                          
 export const assets={bear:'brick',rabbit:'volt',cat:'nova'};
 function aimMarker(g    ,f        ){

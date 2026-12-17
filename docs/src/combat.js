@@ -1,4 +1,4 @@
-import { HEROES,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js';
+import { HEROES,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js?v=02';
                                                         
                                                                                                                                                                                                   
                                                                                                                                                                                                        

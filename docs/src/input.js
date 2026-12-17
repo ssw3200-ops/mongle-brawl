@@ -1,4 +1,4 @@
-import {unit,length} from './config.js';
+import {unit,length} from './config.js?v=02';
                                      
                                           
 export class InputSystem {
