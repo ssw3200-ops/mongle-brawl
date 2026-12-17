@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Battle,nearestEnemy} from '../docs/src/combat.js';
+const idle={move:{x:0,y:0},aim:{x:0,y:0},attack:false,super:false};
+function setup(mode='easy',hero='bear'){
+ const b=new Battle(hero,mode);const [p,a,c,d]=b.fighters;
+ Object.assign(p,{x:800,y:950});
+ Object.assign(a,{x:900,y:950});Object.assign(c,{x:800,y:1100});Object.assign(d,{x:1300,y:1100});
+ return b;
+}
+test('easy doubles only player HP and targets nearest within range',()=>{
+ const b=setup();const [p,a,c,d]=b.fighters;
+ assert.equal(p.hp,12000);assert.equal(a.hp,6000);assert.equal(nearestEnemy(p,b.fighters,p.hero.range,false),a);
+ assert.deepEqual(b.chooseAim(p,{x:-1,y:0}),{x:1,y:0});
+ for(const e of [a,c,d])e.alive=false;assert.equal(b.chooseAim(p,{x:-1,y:0}),null);
+});
+test('normal mode uses directional input and baseline HP',()=>{
+ const b=setup('normal');assert.equal(b.player.maxHp,6000);
+ assert.deepEqual(b.chooseAim(b.player,{x:-1,y:0}),{x:-1,y:0});
+});
+test('normal hits charge once per target; miss and super never charge',()=>{
+ const b=setup('normal');const [p,a,c,d]=b.fighters;
+ assert.equal(b.attack(p,{x:-1,y:0}),true);assert.equal(p.charge,0);
+ p.cooldown=0;
+ for(let i=0;i<5;i++){assert.equal(b.attack(p,{x:1,y:0}),true);p.cooldown=0}
+ assert.equal(p.charge,100);assert.equal(b.attack(p,{x:1,y:0},true),true);assert.equal(p.charge,0);
+ assert.equal(b.attack(p,{x:1,y:0},true),false);
+});
+test('moving and attacking in one simulation frame',()=>{
+ const b=setup();const [p,a]=b.fighters;const hp=a.hp;
+ b.step(.05,{move:{x:1,y:0},aim:{x:0,y:-1},attack:true,super:false});
+ assert.ok(p.x>800);assert.ok(a.hp<hp);assert.ok(p.charge>0);
+});
+test('ranged hit does not charge until projectile arrives',()=>{
+ const b=setup('normal','rabbit');const p=b.player;
+ assert.equal(b.attack(p,{x:1,y:0}),true);assert.equal(p.charge,0);
+ for(let i=0;i<20;i++)b.advanceShots(.01);
+ assert.equal(p.charge,25);
+});
+test('wall blocks movement and line attacks',()=>{
+ const b=setup('normal','rabbit');const [p,a,c,d]=b.fighters;
+ Object.assign(p,{x:620,y:530});Object.assign(a,{x:980,y:530});c.alive=d.alive=false;
+ b.attack(p,{x:1,y:0});for(let i=0;i<50;i++)b.advanceShots(.02);
+ assert.equal(a.hp,a.maxHp);assert.equal(p.charge,0);
+ for(let i=0;i<100;i++)b.move(p,{x:1,y:0},.02);assert.ok(p.x<=645);
+});
+test('super may fire in same frame as normal attack when full',()=>{
+ const b=setup();b.player.charge=100;
+ b.step(.016,{move:{x:1,y:0},aim:{x:1,y:0},attack:true,super:true});
+ assert.equal(b.player.charge,0);assert.ok(b.fx.filter(f=>f.kind==='wave').length>=2);
+});
+test('end match on last survivor and on timeout',()=>{
+ let b=setup();b.fighters.slice(1).forEach(e=>e.alive=false);b.step(.02,idle);assert.equal(b.rank,1);assert.equal(b.finished,true);
+ b=setup();b.elapsed=119.99;b.player.hp=10;b.step(.02,idle);assert.equal(b.finished,true);assert.ok(b.rank>1);
+});

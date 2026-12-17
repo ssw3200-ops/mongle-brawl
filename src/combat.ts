@@ -1,0 +1,130 @@
+import { HEROES,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js';
+import type { Hero,HeroId,Mode,Vec } from './config.js';
+export type Fighter=Vec&{id:number;hero:Hero;hp:number;maxHp:number;charge:number;cooldown:number;lastHit:number;facing:Vec;alive:boolean;flash:number;botThink:number;botDir:Vec;outRank:number};
+export type Shot=Vec&{owner:Fighter;dir:Vec;left:number;damage:number;speed:number;radius:number;kind:'bolt'|'star'|'pierce';super:boolean;seen:Set<number>};
+export type FX=Vec&{kind:'hit'|'wave'|'pop'|'trail';age:number;life:number;radius:number;color:number};
+export type Controls={move:Vec;aim:Vec;attack:boolean;super:boolean};
+const dot=(a:Vec,b:Vec)=>a.x*b.x+a.y*b.y;
+const segmentDistance=(p:Vec,a:Vec,b:Vec)=>{const v=delta(a,b),d=dot(v,v);const t=d?clamp(dot(delta(a,p),v)/d,0,1):0;return dist(p,{x:a.x+v.x*t,y:a.y+v.y*t})};
+const intersects=(x:number,y:number,r:number,w:{x:number;y:number;w:number;h:number})=>Math.hypot(x-clamp(x,w.x,w.x+w.w),y-clamp(y,w.y,w.y+w.h))<r;
+export function blocked(x:number,y:number,r=0){return WALLS.some(w=>intersects(x,y,r||.1,w))}
+export function clearLine(a:Vec,b:Vec){const d=dist(a,b),n=Math.ceil(d/12);for(let i=1;i<=n;i++){const t=i/n;if(blocked(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,4))return false}return true}
+export function nearestEnemy(f:Fighter,all:Fighter[],range:number,visible=true){
+  let best:Fighter|undefined, min=Infinity;
+  for(const e of all){const d=dist(f,e);if(e!==f&&e.alive&&d<=range&&d<min&&(!visible||clearLine(f,e))){best=e;min=d}}
+  return best;
+}
+export function newFighter(id:number,hero:Hero,x:number,y:number,easy=false):Fighter{
+  const hp=hero.hp*(easy?2:1);return {id,hero,x,y,hp,maxHp:hp,charge:0,cooldown:0,lastHit:0,facing:{x:0,y:-1},alive:true,flash:0,botThink:0,botDir:{x:0,y:0},outRank:0};
+}
+export class Battle {
+ fighters:Fighter[];shots:Shot[]=[];fx:FX[]=[];elapsed=0;mode:Mode;rank=0;finished=false;
+ sound:(kind:string)=>void;
+ constructor(heroId:HeroId,mode:Mode,sound=(kind:string)=>{}){
+  this.mode=mode;this.sound=sound;const h=HEROES.find(h=>h.id===heroId)||HEROES[0];
+  this.fighters=[newFighter(0,h,800,1010,mode==='easy'),newFighter(1,HEROES[0],190,190),newFighter(2,HEROES[1],1390,190),newFighter(3,HEROES[2],800,185)];
+ }
+ get player(){return this.fighters[0]}
+ effect(kind:FX['kind'],p:Vec,radius:number,color:number,life=.35){this.fx.push({kind,x:p.x,y:p.y,radius,color,age:0,life})}
+ move(f:Fighter,dir:Vec,dt:number,speedScale=1){
+  const v=length(dir)>1?unit(dir):dir;const speed=f.hero.speed*speedScale;
+  const nx=clamp(f.x+v.x*speed*dt,WORLD.r,WORLD.w-WORLD.r),ny=clamp(f.y+v.y*speed*dt,WORLD.r,WORLD.h-WORLD.r);
+  if(!blocked(nx,f.y,WORLD.r)&&!this.fighters.some(e=>e!==f&&e.alive&&dist(e,{x:nx,y:f.y})<WORLD.r*1.65&&dist(e,{x:nx,y:f.y})<dist(e,f)))f.x=nx;
+  if(!blocked(f.x,ny,WORLD.r)&&!this.fighters.some(e=>e!==f&&e.alive&&dist(e,{x:f.x,y:ny})<WORLD.r*1.65&&dist(e,{x:f.x,y:ny})<dist(e,f)))f.y=ny;
+  if(length(v)>.05)f.facing=unit(v);
+ }
+ hit(owner:Fighter,target:Fighter,damage:number,isSuper:boolean){
+  if(!target.alive||owner===target)return false;
+  target.hp=Math.max(0,target.hp-damage);target.lastHit=this.elapsed;target.flash=.12;
+  if(!isSuper&&owner.alive)owner.charge=Math.min(100,owner.charge+owner.hero.charge);
+  this.effect('hit',target,45,0xfff2b3,.28);if(owner===this.player)this.sound('hit');
+  if(target.hp===0){target.outRank=this.fighters.filter(f=>f.alive).length;target.alive=false;this.effect('pop',target,80,target.hero.light,.55)}
+  return true;
+ }
+ chooseAim(f:Fighter,manual:Vec,superAttack=false){
+  const range=superAttack?(f.hero.id==='bear'?275:f.hero.id==='cat'?340:760):f.hero.range;
+  if(f===this.player&&this.mode==='easy'){
+   // 쉬움: 사거리 안에서 가장 가까운 적. 벽이 막으면 공격은 벽에서 소멸.
+   const enemy=nearestEnemy(f,this.fighters,range,false);return enemy?unit(delta(f,enemy)):null;
+  }
+  return length(manual)>.12?unit(manual):f.facing;
+ }
+ attack(f:Fighter,dir:Vec,isSuper=false){
+  if(this.finished||!f.alive||length(dir)<.1||(!isSuper&&f.cooldown>0)||(isSuper&&f.charge<100))return false;
+  f.facing=unit(dir);
+  if(isSuper){f.charge=0;this.sound(f===this.player?'super':'bot')}
+  else{f.cooldown=f.hero.cooldown;this.sound(f===this.player?'shoot':'bot')}
+  const dmg=isSuper?f.hero.superDamage:f.hero.damage;
+  const scale=f!==this.player&&this.mode==='easy'?.55:1;
+  if(f.hero.id==='bear'||(isSuper&&f.hero.id==='cat')){
+   const r=isSuper?(f.hero.id==='cat'?340:275):f.hero.range;
+   this.effect('wave',f,r,f.hero.light,isSuper?.65:.3);
+   for(const e of this.fighters){
+    if(e===f||!e.alive||dist(f,e)>r||!clearLine(f,e))continue;
+    if(isSuper||dot(unit(delta(f,e)),f.facing)>.25)this.hit(f,e,Math.round(dmg*scale),isSuper);
+   }
+   return true;
+  }
+  this.shots.push({owner:f,x:f.x,y:f.y,dir:f.facing,left:isSuper?760:f.hero.range,damage:Math.round(dmg*scale),speed:isSuper?850:740,radius:isSuper?22:12,kind:isSuper?'pierce':f.hero.id==='cat'?'star':'bolt',super:isSuper,seen:new Set()});
+  return true;
+ }
+ splash(s:Shot,p:Vec){this.effect('wave',p,105,s.owner.hero.light,.4);for(const e of this.fighters)if(e!==s.owner&&e.alive&&dist(e,p)<=105&&clearLine(p,e))this.hit(s.owner,e,s.damage,s.super)}
+ advanceShots(dt:number){
+  this.shots=this.shots.filter(s=>{
+   const move=Math.min(s.left,s.speed*dt);const n=Math.max(1,Math.ceil(move/8));
+   for(let i=0;i<n;i++){
+    const from={x:s.x,y:s.y},next={x:s.x+s.dir.x*move/n,y:s.y+s.dir.y*move/n};
+    if(next.x<0||next.x>WORLD.w||next.y<0||next.y>WORLD.h||blocked(next.x,next.y,s.radius)){
+     if(s.kind==='star')this.splash(s,from);return false;
+    }
+    s.x=next.x;s.y=next.y;s.left-=move/n;
+    for(const e of this.fighters){
+     if(e===s.owner||!e.alive||s.seen.has(e.id)||segmentDistance(e,from,next)>WORLD.r+s.radius)continue;
+     s.seen.add(e.id);if(s.kind==='star'){this.splash(s,next);return false}
+     this.hit(s.owner,e,s.damage,s.super);if(s.kind!=='pierce')return false;
+    }
+   }
+   if(s.left<=.01){if(s.kind==='star')this.splash(s,s);return false}return true;
+  });
+ }
+ bot(f:Fighter,dt:number){
+  const easy=this.mode==='easy',target=nearestEnemy(f,this.fighters,Infinity,false);if(!target)return;
+  f.botThink-=dt;
+  const d=dist(f,target),dir=unit(delta(f,target));
+  if(f.botThink<=0){
+   f.botThink=easy?.42:.17;
+   const ideal=f.hero.id==='bear'?85:f.hero.range*.76;
+   const forward=d>ideal?dir:d<ideal*.65?{x:-dir.x,y:-dir.y}:{x:-dir.y,y:dir.x};
+   const opts=[forward,{x:-forward.y,y:forward.x},{x:forward.y,y:-forward.x},dir,{x:-dir.x,y:-dir.y}];
+   f.botDir=opts.find(v=>!blocked(f.x+v.x*65,f.y+v.y*65,WORLD.r))||{x:0,y:0};
+   if(d<=f.hero.range&&clearLine(f,target)&&f.cooldown<=0){
+    const err=(Math.random()-.5)*(easy?.7:.14),a=Math.atan2(dir.y,dir.x)+err;
+    if(this.attack(f,{x:Math.cos(a),y:Math.sin(a)}))f.cooldown*=easy?2.2:1.1;
+   }
+   if(f.charge>=100&&d<=Math.max(f.hero.range,300)&&Math.random()>(easy?.85:.4))this.attack(f,dir,true);
+  }
+  this.move(f,f.botDir,dt,easy?.62:.88);
+ }
+ step(dt:number,input:Controls){
+  if(this.finished)return;
+  dt=clamp(dt,0,.05);this.elapsed+=dt;
+  for(const f of this.fighters){
+   if(!f.alive)continue;f.cooldown=Math.max(0,f.cooldown-dt);f.flash=Math.max(0,f.flash-dt);
+   if(this.elapsed-f.lastHit>4)f.hp=Math.min(f.maxHp,f.hp+f.maxHp*.085*dt);
+  }
+  const p=this.player;
+  if(p.alive){
+   this.move(p,input.move,dt);
+   if(input.attack){const aim=this.chooseAim(p,input.aim);if(aim)this.attack(p,aim)}
+   if(input.super){const dir=this.chooseAim(p,input.aim,true);if(dir)this.attack(p,dir,true)}
+  }
+  for(const f of this.fighters.slice(1))if(f.alive)this.bot(f,dt);
+  this.advanceShots(dt);
+  this.fx=this.fx.filter(e=>(e.age+=dt)<e.life);
+  const alive=this.fighters.filter(f=>f.alive);
+  if(!p.alive||alive.length===1||this.elapsed>=WORLD.time){
+   this.finished=true;
+   this.rank=!p.alive?p.outRank:1+alive.filter(f=>f!==p&&(f.hp/f.maxHp>p.hp/p.maxHp+1e-9||(Math.abs(f.hp/f.maxHp-p.hp/p.maxHp)<=1e-9&&f.hero.damage>p.hero.damage))).length;
+  }
+ }
+}
