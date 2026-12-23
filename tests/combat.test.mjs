@@ -86,3 +86,11 @@ test('easy bots cannot activate super through AI and player recovers sooner',()=
  p.hp-=1000;b.elapsed=2;p.lastHit=0;b.step(.05,idle);
  assert.ok(p.hp>p.maxHp-1000);
 });
+test('auto-aimed super keeps its charge when no enemy can be hit',()=>{
+ for(const mode of ['easy','normal']){
+  const b=setup(mode),p=b.player;p.charge=100;for(const e of b.fighters.slice(1)){e.x=1500;e.y=60;e.cooldown=99}
+  b.step(.016,{...idle,super:true});assert.equal(p.charge,100);assert.equal(b.superNoTarget,true);
+ }
+ const b=setup('normal'),p=b.player;p.charge=100;for(const e of b.fighters.slice(1)){e.x=1500;e.y=60;e.cooldown=99}
+ b.step(.016,{...idle,aim:{x:-1,y:0},super:true});assert.equal(p.charge,0);
+});

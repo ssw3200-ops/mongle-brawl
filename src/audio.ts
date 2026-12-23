@@ -1,5 +1,8 @@
+const MUTE_KEY='mongle-brawl-muted';
 export class AudioSystem{
  context:AudioContext|null=null;muted=false;
+ constructor(){try{this.muted=localStorage.getItem(MUTE_KEY)==='1'}catch{}}
+ setMuted(muted:boolean){this.muted=muted;try{localStorage.setItem(MUTE_KEY,muted?'1':'0')}catch{}}
  async unlock(){try{const Ctor=window.AudioContext||(window as any).webkitAudioContext;if(!Ctor)return false;if(!this.context)this.context=new Ctor();if(this.context.state!=='running')await this.context.resume();return this.context.state==='running'}catch{return false}}
  play(kind:string){
   const c=this.context;if(!c||c.state!=='running'||this.muted||kind==='bot')return;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InputSystem} from '../docs/src/input.js';
+import {InputSystem,AIM_WAIT} from '../docs/src/input.js';
 class Pad extends EventTarget{
  constructor(){super();this.ids=new Set();this.classList={add(){},remove(){}};this.style={setProperty(){}}}
  getBoundingClientRect(){return {x:0,y:0,width:100,height:100}}
@@ -42,4 +42,22 @@ test('quick tap survives up before frame; cancellation and blur clear queued tap
  atk.dispatchEvent(ptr('pointerdown',10));atk.dispatchEvent(ptr('pointercancel',10));assert.equal(input.sample().attack,false);
  move.dispatchEvent(ptr('pointerdown',6,90,50));sup.dispatchEvent(ptr('pointerdown',7));window.dispatchEvent(new Event('blur'));
  assert.deepEqual(input.activePointers,{move:null,attack:null,super:null});assert.equal(input.sample().super,false);
+});
+test('attack waits briefly for a drag so the first shot goes the dragged way',()=>{
+ const [input,,atk]=setup();
+ atk.dispatchEvent(ptr('pointerdown',4));assert.equal(input.sample().attack,false);
+ atk.dispatchEvent(ptr('pointermove',4,10,50));
+ const frame=input.sample();assert.equal(frame.attack,true);assert.ok(frame.aim.x<-.9);
+});
+test('holding without dragging starts firing after the short wait',async()=>{
+ const [input,,atk]=setup();
+ atk.dispatchEvent(ptr('pointerdown',4));assert.equal(input.sample().attack,false);
+ await new Promise(r=>setTimeout(r,AIM_WAIT+20));assert.equal(input.sample().attack,true);assert.equal(input.sample().attack,true);
+});
+test('a slow drag still waits for its direction instead of auto-aiming',async()=>{
+ const [input,,atk]=setup();
+ atk.dispatchEvent(ptr('pointerdown',4));atk.dispatchEvent(ptr('pointermove',4,42,50));
+ await new Promise(r=>setTimeout(r,AIM_WAIT+40));assert.equal(input.sample().attack,false);
+ atk.dispatchEvent(ptr('pointermove',4,20,50));
+ const frame=input.sample();assert.equal(frame.attack,true);assert.ok(frame.aim.x<-.9);
 });
