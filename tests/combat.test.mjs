@@ -102,6 +102,7 @@ test('nobody starts within reach of another fighter',()=>{
 });
 test('only one bot hunts the player while other bots are alive',()=>{
  const b=setup('normal'),[p,a,c,d]=b.fighters;
+ assert.equal(b.botTarget(a),p);
  for(let i=0;i<240;i++){b.step(1/60,idle);p.hp=p.maxHp;for(const e of [a,c,d])e.hp=e.maxHp;
   assert.ok([a,c,d].filter(e=>e.target===p).length<=1)}
  c.alive=d.alive=false;a.botThink=0;assert.equal(b.botTarget(a),p);

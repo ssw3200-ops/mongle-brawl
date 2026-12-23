@@ -97,12 +97,15 @@ export class Battle {
    if(s.left<=.01){if(s.kind==='star')this.splash(s,s);return false}return true;
   });
  }
- // 봇이 한꺼번에 플레이어에게 몰리지 않도록, 정원이 차면 가까운 다른 봇을 노린다.
+ // 봇이 한꺼번에 플레이어에게 몰리지 않도록, 정원(focus)이 차면 가까운 다른 봇을 노린다.
  botTarget(f        ){
   if(f.botThink>0&&f.target?.alive)return f.target;
   const p=this.player,busy=this.fighters.filter(e=>e!==f&&e!==p&&e.alive&&e.target===p).length;
   const others=this.fighters.filter(e=>e!==p);
-  f.target=(busy>=DIFFICULTY[this.mode].focus?nearestEnemy(f,others,Infinity,false):undefined)??nearestEnemy(f,this.fighters,Infinity,false);
+  const full=busy>=DIFFICULTY[this.mode].focus,hunter=nearestEnemy(p,this.fighters,Infinity,false);
+  // 자리가 비면 플레이어와 가장 가까운 봇이 맡는다. 봇끼리만 싸우다 판이 끝나지 않게 한다.
+  if(!full&&p.alive&&f===hunter)f.target=p;
+  else f.target=(full?nearestEnemy(f,others,Infinity,false):undefined)??nearestEnemy(f,this.fighters,Infinity,false);
   return f.target;
  }
  bot(f        ,dt       ){
