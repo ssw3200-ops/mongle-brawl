@@ -1,6 +1,6 @@
-import { HEROES,DIFFICULTY,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js';
+import { HEROES,DIFFICULTY,WORLD,WALLS,SPAWNS,clamp,length,unit,delta,dist } from './config.js';
 import type { Hero,HeroId,Mode,Vec } from './config.js';
-export type Fighter=Vec&{id:number;hero:Hero;hp:number;maxHp:number;charge:number;cooldown:number;lastHit:number;facing:Vec;alive:boolean;flash:number;botThink:number;botDir:Vec;outRank:number};
+export type Fighter=Vec&{id:number;hero:Hero;hp:number;maxHp:number;charge:number;cooldown:number;lastHit:number;facing:Vec;alive:boolean;flash:number;botThink:number;botDir:Vec;outRank:number;target?:Fighter};
 export type Shot=Vec&{owner:Fighter;dir:Vec;left:number;damage:number;speed:number;radius:number;kind:'bolt'|'star'|'pierce';super:boolean;seen:Set<number>;chargeSeen:Set<number>;blastRadius:number};
 export type FX=Vec&{kind:'hit'|'wave'|'pop'|'trail'|'muzzle';age:number;life:number;radius:number;color:number;dir?:Vec;damage?:number};
 export type Controls={move:Vec;aim:Vec;attack:boolean;super:boolean};
@@ -22,7 +22,7 @@ export class Battle {
  sound:(kind:string)=>void;
  constructor(heroId:HeroId,mode:Mode,sound=(kind:string)=>{}){
   this.mode=mode;this.sound=sound;const h=HEROES.find(h=>h.id===heroId)||HEROES[0];
-  this.fighters=[newFighter(0,h,800,1010,mode==='easy'),newFighter(1,HEROES[0],410,1040),newFighter(2,HEROES[1],1190,995),newFighter(3,HEROES[2],800,350)];
+  this.fighters=[newFighter(0,h,SPAWNS[0].x,SPAWNS[0].y,mode==='easy'),...HEROES.map((hero,i)=>newFighter(i+1,hero,SPAWNS[i+1].x,SPAWNS[i+1].y))];
   const rules=DIFFICULTY[mode];
   for(const bot of this.fighters.slice(1)){bot.hp=bot.maxHp=Math.round(bot.hero.hp*rules.botHp);bot.cooldown=mode==='easy'?3:1.8;}
  }
@@ -97,8 +97,16 @@ export class Battle {
    if(s.left<=.01){if(s.kind==='star')this.splash(s,s);return false}return true;
   });
  }
+ // 봇이 한꺼번에 플레이어에게 몰리지 않도록, 정원이 차면 가까운 다른 봇을 노린다.
+ botTarget(f:Fighter){
+  if(f.botThink>0&&f.target?.alive)return f.target;
+  const p=this.player,busy=this.fighters.filter(e=>e!==f&&e!==p&&e.alive&&e.target===p).length;
+  const others=this.fighters.filter(e=>e!==p);
+  f.target=(busy>=DIFFICULTY[this.mode].focus?nearestEnemy(f,others,Infinity,false):undefined)??nearestEnemy(f,this.fighters,Infinity,false);
+  return f.target;
+ }
  bot(f:Fighter,dt:number){
-  const easy=this.mode==='easy',rules=DIFFICULTY[this.mode],target=nearestEnemy(f,this.fighters,Infinity,false);if(!target)return;
+  const easy=this.mode==='easy',rules=DIFFICULTY[this.mode],target=this.botTarget(f);if(!target)return;
   f.botThink-=dt;
   const d=dist(f,target),dir=unit(delta(f,target));
   if(f.botThink<=0){

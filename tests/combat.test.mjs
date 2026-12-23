@@ -8,9 +8,9 @@ function setup(mode='easy',hero='bear'){
  Object.assign(a,{x:900,y:950});Object.assign(c,{x:800,y:1100});Object.assign(d,{x:1300,y:1100});
  return b;
 }
-test('easy doubles player HP, lowers bot HP and targets nearest within range',()=>{
+test('easy doubles player HP, scales bot HP and targets nearest within range',()=>{
  const b=setup();const [p,a,c,d]=b.fighters;
- assert.equal(p.hp,12000);assert.equal(a.hp,3300);assert.equal(nearestEnemy(p,b.fighters,p.hero.range,false),a);
+ assert.equal(p.hp,12000);assert.equal(a.hp,9600);assert.equal(nearestEnemy(p,b.fighters,p.hero.range,false),a);
  assert.deepEqual(b.chooseAim(p,{x:-1,y:0}),{x:1,y:0});
  for(const e of [a,c,d])e.alive=false;assert.deepEqual(b.chooseAim(p,{x:-1,y:0}),p.facing);
 });
@@ -93,4 +93,16 @@ test('auto-aimed super keeps its charge when no enemy can be hit',()=>{
  }
  const b=setup('normal'),p=b.player;p.charge=100;for(const e of b.fighters.slice(1)){e.x=1500;e.y=60;e.cooldown=99}
  b.step(.016,{...idle,aim:{x:-1,y:0},super:true});assert.equal(p.charge,0);
+});
+test('nobody starts within reach of another fighter',()=>{
+ for(const mode of ['easy','normal']){
+  const f=new Battle('rabbit',mode).fighters;
+  for(const a of f)for(const b of f)if(a!==b)assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>Math.max(a.hero.range,b.hero.range));
+ }
+});
+test('only one bot hunts the player while other bots are alive',()=>{
+ const b=setup('normal'),[p,a,c,d]=b.fighters;
+ for(let i=0;i<240;i++){b.step(1/60,idle);p.hp=p.maxHp;for(const e of [a,c,d])e.hp=e.maxHp;
+  assert.ok([a,c,d].filter(e=>e.target===p).length<=1)}
+ c.alive=d.alive=false;a.botThink=0;assert.equal(b.botTarget(a),p);
 });

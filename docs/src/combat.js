@@ -1,6 +1,6 @@
-import { HEROES,DIFFICULTY,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js?v=04';
+import { HEROES,DIFFICULTY,WORLD,WALLS,SPAWNS,clamp,length,unit,delta,dist } from './config.js?v=04';
                                                         
-                                                                                                                                                                                                  
+                                                                                                                                                                                                                  
                                                                                                                                                                                                        
                                                                                                                                         
                                                                      
@@ -22,7 +22,7 @@ export class Battle {
  sound                    ;
  constructor(heroId       ,mode     ,sound=(kind       )=>{}){
   this.mode=mode;this.sound=sound;const h=HEROES.find(h=>h.id===heroId)||HEROES[0];
-  this.fighters=[newFighter(0,h,800,1010,mode==='easy'),newFighter(1,HEROES[0],410,1040),newFighter(2,HEROES[1],1190,995),newFighter(3,HEROES[2],800,350)];
+  this.fighters=[newFighter(0,h,SPAWNS[0].x,SPAWNS[0].y,mode==='easy'),...HEROES.map((hero,i)=>newFighter(i+1,hero,SPAWNS[i+1].x,SPAWNS[i+1].y))];
   const rules=DIFFICULTY[mode];
   for(const bot of this.fighters.slice(1)){bot.hp=bot.maxHp=Math.round(bot.hero.hp*rules.botHp);bot.cooldown=mode==='easy'?3:1.8;}
  }
@@ -97,8 +97,16 @@ export class Battle {
    if(s.left<=.01){if(s.kind==='star')this.splash(s,s);return false}return true;
   });
  }
+ // 봇이 한꺼번에 플레이어에게 몰리지 않도록, 정원이 차면 가까운 다른 봇을 노린다.
+ botTarget(f        ){
+  if(f.botThink>0&&f.target?.alive)return f.target;
+  const p=this.player,busy=this.fighters.filter(e=>e!==f&&e!==p&&e.alive&&e.target===p).length;
+  const others=this.fighters.filter(e=>e!==p);
+  f.target=(busy>=DIFFICULTY[this.mode].focus?nearestEnemy(f,others,Infinity,false):undefined)??nearestEnemy(f,this.fighters,Infinity,false);
+  return f.target;
+ }
  bot(f        ,dt       ){
-  const easy=this.mode==='easy',rules=DIFFICULTY[this.mode],target=nearestEnemy(f,this.fighters,Infinity,false);if(!target)return;
+  const easy=this.mode==='easy',rules=DIFFICULTY[this.mode],target=this.botTarget(f);if(!target)return;
   f.botThink-=dt;
   const d=dist(f,target),dir=unit(delta(f,target));
   if(f.botThink<=0){
