@@ -1,6 +1,6 @@
-import { HEROES,DIFFICULTY,WORLD,WALLS,clamp,length,unit,delta,dist } from './config.js';
+import { HEROES,DIFFICULTY,WORLD,WALLS,SPAWNS,clamp,length,unit,delta,dist } from './config.js';
 import type { Hero,HeroId,Mode,Vec } from './config.js';
-export type Fighter=Vec&{id:number;hero:Hero;hp:number;maxHp:number;charge:number;cooldown:number;lastHit:number;facing:Vec;alive:boolean;flash:number;botThink:number;botDir:Vec;outRank:number};
+export type Fighter=Vec&{id:number;hero:Hero;hp:number;maxHp:number;charge:number;cooldown:number;lastHit:number;facing:Vec;alive:boolean;flash:number;botThink:number;botDir:Vec;outRank:number;target?:Fighter};
 export type Shot=Vec&{owner:Fighter;dir:Vec;left:number;damage:number;speed:number;radius:number;kind:'bolt'|'star'|'pierce';super:boolean;seen:Set<number>;chargeSeen:Set<number>;blastRadius:number};
 export type FX=Vec&{kind:'hit'|'wave'|'pop'|'trail'|'muzzle';age:number;life:number;radius:number;color:number;dir?:Vec;damage?:number};
 export type Controls={move:Vec;aim:Vec;attack:boolean;super:boolean};
@@ -18,11 +18,11 @@ export function newFighter(id:number,hero:Hero,x:number,y:number,easy=false):Fig
   const hp=hero.hp*(easy?2:1);return {id,hero,x,y,hp,maxHp:hp,charge:0,cooldown:0,lastHit:0,facing:{x:0,y:-1},alive:true,flash:0,botThink:0,botDir:{x:0,y:0},outRank:0};
 }
 export class Battle {
- fighters:Fighter[];shots:Shot[]=[];fx:FX[]=[];elapsed=0;mode:Mode;rank=0;finished=false;
+ fighters:Fighter[];shots:Shot[]=[];fx:FX[]=[];elapsed=0;mode:Mode;rank=0;finished=false;superNoTarget=false;
  sound:(kind:string)=>void;
  constructor(heroId:HeroId,mode:Mode,sound=(kind:string)=>{}){
   this.mode=mode;this.sound=sound;const h=HEROES.find(h=>h.id===heroId)||HEROES[0];
-  this.fighters=[newFighter(0,h,800,1010,mode==='easy'),newFighter(1,HEROES[0],410,1040),newFighter(2,HEROES[1],1190,995),newFighter(3,HEROES[2],800,350)];
+  this.fighters=[newFighter(0,h,SPAWNS[0].x,SPAWNS[0].y,mode==='easy'),...HEROES.map((hero,i)=>newFighter(i+1,hero,SPAWNS[i+1].x,SPAWNS[i+1].y))];
   const rules=DIFFICULTY[mode];
   for(const bot of this.fighters.slice(1)){bot.hp=bot.maxHp=Math.round(bot.hero.hp*rules.botHp);bot.cooldown=mode==='easy'?3:1.8;}
  }
@@ -43,8 +43,14 @@ export class Battle {
   if(target.hp===0){target.outRank=this.fighters.filter(f=>f.alive).length;target.alive=false;this.effect('pop',target,80,target.hero.light,.55)}
   return true;
  }
+ // 자동 조준인데 맞힐 적이 없으면 필살기를 쓰지 않고 게이지를 지킨다.
+ canSuper(f:Fighter,manual:Vec){
+  if(this.mode!=='easy'&&length(manual)>.12)return true;
+  return !!nearestEnemy(f,this.fighters,this.superRange(f),true);
+ }
+ superRange(f:Fighter){return f.hero.id==='bear'?530:f.hero.id==='cat'?600:820}
  chooseAim(f:Fighter,manual:Vec,superAttack=false){
-  const range=superAttack?(f.hero.id==='bear'?530:f.hero.id==='cat'?600:820):f.hero.range;
+  const range=superAttack?this.superRange(f):f.hero.range;
   if(f===this.player&&(this.mode==='easy'||length(manual)<=.12)){
    // 일반: 짧은 탭은 자동 조준, 드래그는 직접 조준. 쉬움: 항상 자동 조준.
    const enemy=nearestEnemy(f,this.fighters,range,true);return enemy?unit(delta(f,enemy)):f.facing;
@@ -65,7 +71,7 @@ export class Battle {
    const v={x:Math.cos(angle+off),y:Math.sin(angle+off)};
    const start={x:f.x+v.x*30,y:f.y+v.y*30};
    const kind=f.hero.id==='cat'?'star':isSuper?'pierce':'bolt';
-   const range=isSuper?(f.hero.id==='bear'?530:f.hero.id==='cat'?600:820):f.hero.range;
+   const range=isSuper?this.superRange(f):f.hero.range;
    this.shots.push({owner:f,...start,dir:v,left:range-30,damage:Math.round(dmg*scale/scatter.length),speed:(f.hero.id==='cat'?680:1450)*(f!==this.player?DIFFICULTY[this.mode].botShotSpeed:1),radius:kind==='star'?(isSuper?24:15):isSuper?18:7,kind,super:isSuper,seen:new Set(),chargeSeen:shared,blastRadius:isSuper?160:96});
   }
   this.fx.push({kind:'muzzle',x:f.x+f.facing.x*36,y:f.y+f.facing.y*36,radius:isSuper?40:27,color:f.hero.light,dir:f.facing,age:0,life:.15});
@@ -91,8 +97,19 @@ export class Battle {
    if(s.left<=.01){if(s.kind==='star')this.splash(s,s);return false}return true;
   });
  }
+ // 봇이 한꺼번에 플레이어에게 몰리지 않도록, 정원(focus)이 차면 가까운 다른 봇을 노린다.
+ botTarget(f:Fighter){
+  if(f.botThink>0&&f.target?.alive)return f.target;
+  const p=this.player,busy=this.fighters.filter(e=>e!==f&&e!==p&&e.alive&&e.target===p).length;
+  const others=this.fighters.filter(e=>e!==p);
+  const full=busy>=DIFFICULTY[this.mode].focus,hunter=nearestEnemy(p,this.fighters,Infinity,false);
+  // 자리가 비면 플레이어와 가장 가까운 봇이 맡는다. 봇끼리만 싸우다 판이 끝나지 않게 한다.
+  if(!full&&p.alive&&f===hunter)f.target=p;
+  else f.target=(full?nearestEnemy(f,others,Infinity,false):undefined)??nearestEnemy(f,this.fighters,Infinity,false);
+  return f.target;
+ }
  bot(f:Fighter,dt:number){
-  const easy=this.mode==='easy',rules=DIFFICULTY[this.mode],target=nearestEnemy(f,this.fighters,Infinity,false);if(!target)return;
+  const easy=this.mode==='easy',rules=DIFFICULTY[this.mode],target=this.botTarget(f);if(!target)return;
   f.botThink-=dt;
   const d=dist(f,target),dir=unit(delta(f,target));
   if(f.botThink<=0){
@@ -120,11 +137,12 @@ export class Battle {
    const delay=isPlayer?rules.healDelay:5,rate=isPlayer?rules.healRate:.035;
    if(this.elapsed-f.lastHit>delay)f.hp=Math.min(f.maxHp,f.hp+f.maxHp*rate*dt);
   }
-  const p=this.player;
+  const p=this.player;this.superNoTarget=false;
   if(p.alive){
    this.move(p,input.move,dt);
    if(input.attack){const aim=this.chooseAim(p,input.aim);if(aim)this.attack(p,aim)}
-   if(input.super){const dir=this.chooseAim(p,input.aim,true);if(dir)this.attack(p,dir,true)}
+   if(input.super&&p.charge>=100&&!this.canSuper(p,input.aim))this.superNoTarget=true;
+   else if(input.super){const dir=this.chooseAim(p,input.aim,true);if(dir)this.attack(p,dir,true)}
   }
   for(const f of this.fighters.slice(1))if(f.alive)this.bot(f,dt);
   this.advanceShots(dt);

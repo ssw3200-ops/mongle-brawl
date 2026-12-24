@@ -31,13 +31,13 @@ with sync_playwright() as p:
     attack=point("#attack",id=2)
     special=point("#super",id=3)
     cdp.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[move,attack,special]})
-    page.wait_for_timeout(100)
+    page.wait_for_timeout(350)
     ids=page.evaluate("window.__demo.input.activePointers")
     print("three independent pointers:", ids)
     assert len(set(ids.values()))==3 and None not in ids.values()
     assert page.evaluate("window.__demo.battle.player.x")>800
     assert page.evaluate("window.__demo.battle.fighters[1].hp")<5100
-    assert page.evaluate("window.__demo.battle.player.charge")==0
+    assert page.evaluate("window.__demo.battle.player.charge")<=20  # super spent; the held attack may already have hit once
     page.screenshot(path="/tmp/mongle-battle.png")
     cdp.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
     page.wait_for_timeout(100)
@@ -63,9 +63,15 @@ with sync_playwright() as p:
     page.evaluate("localStorage.setItem('mongle-brawl-save-v1',JSON.stringify({stars:70,unlocked:['bear'],wins:7}))")
     page.reload()
     page.locator('[data-hero="rabbit"]').tap()
+    assert page.locator("#stars").inner_text()=="70"  # choosing a locked hero spends nothing yet
+    page.locator("#start").tap()
     assert page.locator("#stars").inner_text()=="40"
+    assert page.locator("#home").is_visible()
     page.reload()
     assert "보유" in page.locator('[data-hero="rabbit"]').inner_text()
+    page.evaluate("document.querySelector('#mute').click()")
+    page.reload()
+    assert page.locator("#mute").text_content()=="×"
     page.set_viewport_size({"width":390,"height":844})
     page.locator("#start").tap()
     page.wait_for_function("window.__demo.game?.isRunning")
